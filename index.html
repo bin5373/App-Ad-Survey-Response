@@ -214,6 +214,10 @@ textarea{resize:vertical;min-height:88px;line-height:1.55}
   </div>
 </nav>
 
+<div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden">
+  <label>Company website <input type="text" id="hp_website" name="company_website" tabindex="-1" autocomplete="off"></label>
+</div>
+
 <script>
 /* ============================================================
    설정: Apps Script 웹앱 배포 후 받은 /exec 주소를 넣으세요.
@@ -232,6 +236,18 @@ let t0 = null;
 let cur = 'intro';
 let dTab = 0;
 let sending = false;
+
+/* 봇 방어: 페이지가 열릴 때 1회용 토큰을 받아 둡니다 */
+let surveyToken = '';
+async function getToken(){
+  try {
+    const r = await fetch(GAS_URL + '?action=token&_=' + Date.now());
+    const j = await r.json();
+    surveyToken = j.token || '';
+  } catch (e) { surveyToken = ''; }
+  return surveyToken;
+}
+getToken();
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1142,12 +1158,21 @@ async function submit(){
   btn.disabled = true; $('#prev').disabled = true;
   btn.textContent = L('제출 중…', 'Submitting…');
   try {
+    if (!surveyToken) await getToken();
+    const payload = buildPayload();
+    payload._token = surveyToken;
+    payload._hp = ($('#hp_website') || {}).value || '';
     const res = await fetch(GAS_URL, {
       method: 'POST',
       headers: {'Content-Type': 'text/plain;charset=utf-8'},
-      body: JSON.stringify(buildPayload())
+      body: JSON.stringify(payload)
     });
     const j = await res.json();
+    if (!j.ok && j.error === 'closed'){
+      setErr(L('현재 설문 응답 접수가 마감되었습니다. 참여해 주셔서 감사합니다.', 'This survey is currently closed. Thank you for your interest.'));
+      btn.textContent = L('제출', 'Submit');
+      return;
+    }
     if (!j.ok) throw new Error(j.error || 'save failed');
     cur = 'done'; render(false); window.scrollTo(0, 0);
   } catch (err){
